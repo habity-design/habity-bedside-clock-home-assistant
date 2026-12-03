@@ -15,6 +15,7 @@ A Home Assistant integration for the [Habity Bedside Clock](https://habity.desig
 - ⚙️ Toggle next alarm on/off
 - 💡 Toggle the nightlight
 - ⚡ Instant button press update
+- 🔋 Battery percentage
 
 
 🔋 Features that works on battery alone:
