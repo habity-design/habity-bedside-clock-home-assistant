@@ -7,10 +7,11 @@ from datetime import time
 from homeassistant.components.time import TimeEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, ENTITY_ALARM_TIME
+from .const import ALARM_MODE_CUSTOM, DOMAIN, ENTITY_ALARM_TIME
 from .coordinator import HabityCoordinator
 
 
@@ -35,7 +36,11 @@ async def async_setup_entry(
 
 
 class HabityAlarmTime(CoordinatorEntity, TimeEntity):
-    """Represent the next scheduled Habity alarm time."""
+    """The alarm time.
+
+    Daily and weekday schedules: the set time, which can be changed here.
+    Custom schedule: the time of the next alarm (read-only).
+    """
 
     _attr_name = "Alarm Time"
     _attr_icon = "mdi:clock-time-eight-outline"
@@ -63,5 +68,10 @@ class HabityAlarmTime(CoordinatorEntity, TimeEntity):
             return None
 
     async def async_set_value(self, value: time) -> None:
-        """Set the alarm time on the device."""
+        """Set the alarm time on the device (daily and weekday schedules)."""
+        data = self.coordinator.data or {}
+        if data.get("alarm_mode") == ALARM_MODE_CUSTOM:
+            raise HomeAssistantError(
+                "This clock uses a custom alarm schedule. Custom alarms are set on the clock itself."
+            )
         await self.coordinator.async_set_alarm(next_alarm=value.strftime("%H:%M"))

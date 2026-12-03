@@ -10,7 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, POLL_INTERVAL
+from .const import DOMAIN, POLL_INTERVAL, STATUS_KEYS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ class HabityCoordinator(DataUpdateCoordinator):
         self.host = host
         self._scheme = "https" if use_ssl else "http"
         self._audio_playing: bool = False
-        # verify_ssl=False is required for ESP32 self-signed certificates
+        # verify_ssl=False: the clock uses a self-signed certificate
         self._session = async_get_clientsession(hass, verify_ssl=False)
         super().__init__(
             hass,
@@ -83,7 +83,16 @@ class HabityCoordinator(DataUpdateCoordinator):
             ) as resp:
                 resp.raise_for_status()
                 updated = await resp.json()
-                self.async_set_updated_data(updated)
+                self._apply_reply(updated)
+        except aiohttp.ClientResponseError as err:
+            if err.status == 503:
+                raise HomeAssistantError(
+                    "The clock is busy downloading a sound or an update. Try again in a moment."
+                ) from err
+            _LOGGER.debug("Failed to POST /alarm to Habity: %s", err)
+            raise HomeAssistantError(
+                f"Habity at {self.host} returned an error ({err.status}) — command not sent"
+            ) from err
         except aiohttp.ClientError as err:
             _LOGGER.debug("Failed to POST /alarm to Habity: %s", err)
             raise HomeAssistantError(
@@ -101,12 +110,40 @@ class HabityCoordinator(DataUpdateCoordinator):
             ) as resp:
                 resp.raise_for_status()
                 updated = await resp.json()
-                self.async_set_updated_data(updated)
+                self._apply_reply(updated)
+        except aiohttp.ClientResponseError as err:
+            if err.status == 503:
+                raise HomeAssistantError(
+                    "The clock is busy downloading a sound or an update. Try again in a moment."
+                ) from err
+            _LOGGER.debug("Failed to POST /light to Habity: %s", err)
+            raise HomeAssistantError(
+                f"Habity at {self.host} returned an error ({err.status}) — command not sent"
+            ) from err
         except aiohttp.ClientError as err:
             _LOGGER.debug("Failed to POST /light to Habity: %s", err)
             raise HomeAssistantError(
                 f"Habity at {self.host} is unreachable (device may be asleep on battery) — command not sent"
             ) from err
+
+    def _apply_reply(self, reply) -> None:
+        """Use a command's reply as the new state when it is a full status."""
+        if isinstance(reply, dict) and "alarm_enabled" in reply:
+            self.async_set_updated_data(reply)
+        else:
+            self.hass.async_create_task(self.async_request_refresh())
+
+    def merge_status(self, packet: dict) -> None:
+        """Merge the status fields carried by a UDP packet into the cached state.
+
+        The clock includes its current status (alarm, next alarm, battery, ...)
+        in every broadcast, so entities update as soon as anything happens on
+        the device instead of waiting for the next poll.
+        """
+        status = {key: packet[key] for key in STATUS_KEYS if key in packet}
+        if not status:
+            return
+        self.async_set_updated_data({**(self.data or {}), **status})
 
     def set_light_state(self, light_on: bool) -> None:
         """Called by the UDP listener when the physical STOP button toggles the light.

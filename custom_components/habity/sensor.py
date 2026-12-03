@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.components.sensor import SensorEntity
+from datetime import datetime
+
+from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import PERCENTAGE
+from homeassistant.util import dt as dt_util
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -11,8 +15,12 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
+    ALARM_MODES,
     DOMAIN,
     ENTITY_ALARM_EVENT,
+    ENTITY_ALARM_MODE,
+    ENTITY_BATTERY,
+    ENTITY_NEXT_ALARM_AT,
     ENTITY_NEXT_ALARM,
     ENTITY_SNOOZE_BTN,
     ENTITY_STOP_BTN,
@@ -71,11 +79,25 @@ async def async_setup_entry(
         UDP_TYPE_EVENT: event_sensor,
     }
 
-    async_add_entities([next_alarm_sensor, snooze_sensor, stop_sensor, event_sensor])
+    async_add_entities(
+        [
+            next_alarm_sensor,
+            NextAlarmAtSensor(coordinator, entry),
+            BatterySensor(coordinator, entry),
+            AlarmModeSensor(coordinator, entry),
+            snooze_sensor,
+            stop_sensor,
+            event_sensor,
+        ]
+    )
 
 
 class NextAlarmSensor(CoordinatorEntity, SensorEntity):
-    """Sensor showing the next scheduled alarm time (HH:MM)."""
+    """Next alarm time of day (HH:MM).
+
+    Daily and weekday schedules: the set time. Custom schedule: the time of
+    the next alarm that will ring. Empty when there is nothing to show.
+    """
 
     _attr_name = "Next Alarm"
     _attr_icon = "mdi:clock-time-eight-outline"
@@ -90,6 +112,120 @@ class NextAlarmSensor(CoordinatorEntity, SensorEntity):
         if self.coordinator.data is None:
             return None
         return self.coordinator.data.get("next_alarm")
+
+
+class _StatusSensor(CoordinatorEntity, RestoreSensor):
+    """A value from the clock's status that stays available while the clock sleeps.
+
+    On battery the clock is only reachable now and then, so -- like the button
+    and alarm-event sensors -- these keep showing the last known value (also
+    across Home Assistant restarts) instead of going unavailable.
+    """
+
+    _status_key: str = ""
+
+    def __init__(self, coordinator: HabityCoordinator, entry: ConfigEntry | None = None) -> None:
+        super().__init__(coordinator)
+        self._restored = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        if last is not None:
+            self._restored = last.native_value
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    def _status_value(self):
+        data = self.coordinator.data
+        if data is not None and self._status_key in data:
+            return data.get(self._status_key)
+        return self._restored
+
+
+class NextAlarmAtSensor(_StatusSensor):
+    """Date and time of the next alarm that will ring (any schedule).
+
+    Unlike "Next Alarm" (time of day only), this includes the date, which
+    matters for custom schedules where the next alarm may be days away.
+    Empty when no alarm is set to ring. A pending snooze is not included.
+    """
+
+    _attr_name = "Next Alarm Date and Time"
+    _attr_icon = "mdi:alarm"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: HabityCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_{ENTITY_NEXT_ALARM_AT}"
+        self._attr_device_info = _device_info(entry)
+
+    _status_key = "next_alarm_at"
+
+    @property
+    def native_value(self) -> datetime | None:
+        value = self._status_value()
+        if isinstance(value, datetime):
+            return value  # restored after a restart
+        if not value:
+            return None
+        parsed = dt_util.parse_datetime(value)
+        if parsed is None:
+            return None
+        if parsed.tzinfo is None:
+            # The clock reports its local time; assume it matches Home Assistant's.
+            parsed = parsed.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+        return parsed
+
+
+class BatterySensor(_StatusSensor):
+    """Battery level as shown on the clock."""
+
+    _attr_name = "Battery"
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: HabityCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_{ENTITY_BATTERY}"
+        self._attr_device_info = _device_info(entry)
+
+    _status_key = "battery"
+
+    @property
+    def native_value(self) -> int | None:
+        return self._status_value()
+
+    @property
+    def extra_state_attributes(self) -> dict | None:
+        if self.coordinator.data is None or "battery_exact" not in self.coordinator.data:
+            return None
+        # Some clocks report the level in steps (as shown by the battery icon).
+        return {"estimated": not self.coordinator.data.get("battery_exact")}
+
+
+class AlarmModeSensor(_StatusSensor):
+    """Which alarm schedule the clock uses: daily, weekdays or custom."""
+
+    _attr_name = "Alarm Schedule"
+    _attr_icon = "mdi:calendar-clock"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ALARM_MODES
+
+    def __init__(self, coordinator: HabityCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_{ENTITY_ALARM_MODE}"
+        self._attr_device_info = _device_info(entry)
+
+    _status_key = "alarm_mode"
+
+    @property
+    def native_value(self) -> str | None:
+        value = self._status_value()
+        return value if value in ALARM_MODES else None
 
 
 class UDPButtonSensor(RestoreEntity, SensorEntity):

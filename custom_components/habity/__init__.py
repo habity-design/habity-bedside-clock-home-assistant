@@ -14,7 +14,7 @@ from .udp_listener import HA_EVENT_UDP, async_start_udp_listener
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SWITCH, Platform.SENSOR, Platform.TIME]
+PLATFORMS = [Platform.SWITCH, Platform.SENSOR, Platform.BINARY_SENSOR, Platform.TIME]
 
 # hass.data[DOMAIN] keys that aren't a config entry's own data -- excluded
 # whenever something iterates that dict looking for real entries.
@@ -90,6 +90,10 @@ def _make_udp_callback(hass: HomeAssistant):
             return
 
         coordinator: HabityCoordinator = hass.data[DOMAIN][matched_entry_id]["coordinator"]
+
+        # Every packet carries the clock's current status -- keep all
+        # entities in step with it.
+        coordinator.merge_status(packet)
 
         # Handle audio state — pause/resume polling, don't fire as sensor.
         if event_type == "audio":

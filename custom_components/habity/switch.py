@@ -21,7 +21,11 @@ async def async_setup_entry(
 
 
 class AlarmSwitch(CoordinatorEntity, SwitchEntity):
-    """Represents the alarm enabled/disabled switch."""
+    """The alarm on/off switch.
+
+    Daily and weekday schedules: switches that alarm. Custom schedule: switches
+    "Alarms on/off" -- every custom alarm pauses and keeps its own settings.
+    """
 
     _attr_name = "Alarm"
     _attr_icon = "mdi:alarm"
@@ -51,14 +55,12 @@ class AlarmSwitch(CoordinatorEntity, SwitchEntity):
 
 
 class LightSwitch(CoordinatorEntity, SwitchEntity):
-    """Represents the device's front light (LED + backlight, toggled as one unit).
+    """The clock's nightlight.
 
-    Backed by /state's "light_on" field like AlarmSwitch, but that field can
-    also change from the physical STOP button between polls -- the UDP
-    listener's "light" packets (Habity_HA_SendUDP("light", ...) in
-    InputHandler.c) are merged into the coordinator's data as they arrive
-    (see HabityCoordinator.set_light_state) so this reflects button presses
-    instantly instead of waiting up to POLL_INTERVAL seconds.
+    Backed by /state's "light_on" field. The light can also be switched with
+    the clock's STOP button; the clock broadcasts that change, and it is merged
+    into the cached state right away so this switch follows button presses
+    instantly instead of waiting for the next poll.
     """
 
     _attr_name = "Light"
