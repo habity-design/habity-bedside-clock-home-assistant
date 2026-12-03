@@ -10,12 +10,23 @@ A Home Assistant integration for the [Habity Bedside Clock](https://habity.desig
 ## Features
 
 - 📡 Local polling — no cloud, no account required
-- 🕐 Exposes next alarm time
-- ⏰ Set next alarm time
-- ⚙️ Toggle next alarm on/off
+- 🕐 Exposes next alarm time, and the next alarm's date and time
+- ⏰ Set the alarm time (daily and weekday schedules)
+- ⚙️ Toggle the alarm on/off — on a custom schedule this pauses or resumes all custom alarms
 - 💡 Toggle the nightlight
-- ⚡ Instant button press update
-- 🔋 Battery percentage
+- 🔋 Battery level and charging state
+- 📅 Alarm schedule (daily, weekdays or custom) and snooze state
+- ⚡ Instant updates on button presses and alarm events
+
+### Custom alarm schedules
+
+When the clock uses a custom schedule, its alarms are set on the clock itself:
+
+- **Alarm** switch: pauses or resumes all custom alarms. Each alarm keeps its own settings.
+- **Next Alarm** / **Next Alarm Date and Time**: the alarm that will ring next.
+- **Alarm Time**: shows the next alarm; changing it from Home Assistant isn't possible on a custom schedule.
+
+Battery, schedule, snooze and the next alarm's date require recent clock firmware. With older firmware these entities stay unknown.
 
 
 🔋 Features that works on battery alone:
